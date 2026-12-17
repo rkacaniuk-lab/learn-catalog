@@ -84,7 +84,7 @@ jobs:
           for n in {2..12}; do
             ref=$(git log b8251157 --format=%H -1 --grep="^ЛР$(printf '%02d' $n)\. ")
             mkdir v$n
-            git archive "$ref:mobile" App.tsx src | tar -x -C v$n
+            git -C .. archive "$ref" mobile/App.tsx mobile/src | tar -x --strip-components=1 -C v$n
             cp -r assets v$n/
             echo "$n:require('./v$n/App').default," >> index.ts
           done
