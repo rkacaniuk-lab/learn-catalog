@@ -18,17 +18,7 @@ jobs:
       - name: Install Expo packages
         working-directory: mobile
         run: |
-          npm view expo-template-blank-typescript@57.0.24 dependencies --json > /tmp/deps.json || npm view expo-template-blank-typescript@latest dependencies --json > /tmp/deps.json
-          node <<'JS'
-          const p=require('./package.json'),d=require('/tmp/deps.json');
-          Object.assign(p.dependencies,d,{'react-dom':d.react});
-          p.devDependencies['jest-expo']='^'+d.expo.match(/\d+/)[0]+'.0.0';
-          require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
-          JS
-          export npm_config_legacy_peer_deps=true
-          npm install --no-audit --no-fund --save-dev @react-native/jest-preset@0.86.3 @types/node@24
-          node -e "let t=require('./tsconfig.json');t.compilerOptions.types=['jest','node','react'];require('fs').writeFileSync('tsconfig.json',JSON.stringify(t,null,2)+'\n')"
-          npx expo install --fix --npm || true
+          npm ci --no-audit --no-fund
           npx playwright install chromium --only-shell
       - name: Typecheck and unit tests
         working-directory: mobile
@@ -73,8 +63,36 @@ jobs:
                     }
                   }
                   await shot(i+'b');
+                  const visible=async t=>p.getByText(t,{exact:true}).first().waitFor();
+                  const field=()=>p.getByLabel('Примітка',{exact:true});
+                  const saved=async t=>p.getByTestId('saved-note').getByText(t,{exact:true}).or(p.getByTestId('saved-note').filter({hasText:t})).first().waitFor();
+                  if(i===4){
+                    await visible('В обраному');await press('Прибрати з обраного');await visible('Не в обраному');
+                    await p.getByRole('button').first().dblclick();await visible('Не в обраному');
+                    await press('Додати в обране');await p.reload();await visible('Не в обраному');
+                  }
+                  if(i===5){
+                    await visible('Знайдено: 2');await p.getByLabel('Пошук').fill('xyz');await visible('Знайдено: 0');
+                    await press('Очистити');await visible('Знайдено: 6');await visible('В обраному');
+                  }
+                  if(i===6){
+                    await saved('Повторити добір кольорів');await field().fill('Чернетка');await press('До списку');await press('Деталі');await saved('Повторити добір кольорів');
+                    for(const text of ['', '   ', 'а'.repeat(121),'А','Б'.repeat(120)]){
+                      await field().fill(text);await press('Зберегти примітку');
+                      if(!text.trim()||text.length>120)await visible('Введіть від 1 до 120 символів');else await saved(text);
+                    }
+                    await press('До списку');await p.getByRole('button',{name:'Деталі'}).nth(1).click();await saved('Поки немає');await p.reload();await press('Деталі');await saved('Поки немає');
+                  }
+                  if(i===8){
+                    await press('Деталі');await field().fill('Зберегти');await press('Зберегти примітку');await saved('Зберегти');await p.reload();await press('Деталі');await saved('Зберегти');await press('Видалити примітку');await saved('Поки немає');await press('До списку');await press('Прибрати з обраного');await p.reload();await press('Обране');await visible('Знайдено: 0');
+                  }
+                  if(i===11||i===12){
+                    await visible('Що робить filter?');await press('До списку');await p.getByRole('button',{name:'Деталі'}).nth(1).click();await visible('Самоперевірка');
+                    if(await p.getByText('Що робить filter?',{exact:true}).count())throw Error('Unexpected quiz in B');
+                  }
+                  console.log('OK-LAB',i);
                   console.log(i,await p.locator('body').innerText().then(t=>t.slice(0,180)));
-                }catch(e){console.log(i,e.message);await shot(i+'error')}
+                }catch(e){console.log(i,e.message);await shot(i+'error');process.exitCode=1}
 
               }
             }finally{await b.close()}
