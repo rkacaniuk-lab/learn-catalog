@@ -5,7 +5,7 @@ import {FlatList, Text, TextInput, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {ResourceDetails} from './src/components/ResourceDetails';
 import {ResourceCard} from './src/components/ResourceCard';
-import {getStatus, type Progress, type Status} from './src/lib/progress';
+import {completed,progressKey,readProgress,getStatus, type Progress, type Status} from './src/lib/progress';
 import {state} from './src/lib/cloud';
 import {loadCatalog} from './src/lib/api';
 import config from './src/api-config.json';
@@ -48,6 +48,8 @@ export default function App() {
   const lock=useRef(false);
   async function restore(){
     try{
+      const stored=await AsyncStorage.getItem(progressKey);
+      setProgress(readProgress(stored));
       const raw=await AsyncStorage.getItem(key);
       setSaved(raw===null?empty:parseSaved(JSON.parse(raw)));
       setMessage('');setReady(true);
@@ -82,8 +84,21 @@ export default function App() {
     void persist({...saved,notes:copy});
   }
   const [progress,setProgress] = useState<Progress>({});
-  function choose(id:number, status:Status) {
-    setProgress(previous => ({...previous,[id]:status}));
+  async function choose(id:number, status:Status) {
+    if(!ready || lock.current) return;
+    lock.current=true;
+    setBusy(true);
+    const next={...progress,[id]:status};
+    try {
+      await AsyncStorage.setItem(progressKey,JSON.stringify(next));
+      setProgress(next);
+      setMessage('Статус збережено');
+    } catch {
+      setMessage('Не вдалося зберегти статус. Повторіть дію.');
+    } finally {
+      setBusy(false);
+      lock.current=false;
+    }
   }
   const [selected,setSelected]=useState<number|null>(null);
   const item=resources.find(row=>row.id===selected);
@@ -114,6 +129,7 @@ export default function App() {
     {query!=='' && <Action label="Очистити" run={()=>setQuery('')}/>}
     <Action label={only?'Усі ресурси':'Обране'} run={()=>setOnly(!only)}/>
     {only&&Object.keys(favorites).some(k=>!resources.some(r=>r.id===Number(k)))&&<Text>Ресурс зараз недоступний</Text>}
+    <Text testID="completed" style={[s.title,{marginTop:12}]}>Завершено: {completed(resources,progress)} з {resources.length}</Text>
     <Text style={s.body}>Знайдено: {rows.length}</Text>
     <FlatList data={rows} keyExtractor={item=>String(item.id)}
       ListEmptyComponent={<Text style={s.body}>{only&&!query?'Натисніть «Додати в обране» у каталозі.':'Збігів немає. Змініть запит.'}</Text>}
