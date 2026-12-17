@@ -2,7 +2,7 @@ import {Text, View, Image} from 'react-native';
 import type {Resource} from '../types';
 import {Action,s} from '../ui';
 
-export function ResourceCard({resource,isFavorite,handleToggle}: {resource: Resource;isFavorite:boolean;handleToggle:()=>void}) {
+export function ResourceCard({resource,isFavorite,handleToggle,open}: {resource: Resource;isFavorite:boolean;handleToggle:()=>void;open:()=>void}) {
   return <View style={[s.card,s.row]}>
     <Image source={require('../../assets/palette.png')} style={s.icon} accessibilityLabel="Палітра"/>
     <View style={{flex:1}}>
@@ -10,6 +10,7 @@ export function ResourceCard({resource,isFavorite,handleToggle}: {resource: Reso
       <Text style={s.body}>{resource.minutes} хв</Text>
       <Text style={s.body}>{isFavorite?'В обраному':'Не в обраному'}</Text>
       <Action label={isFavorite?'Прибрати з обраного':'Додати в обране'} run={handleToggle}/>
+      <Action label="Деталі" run={open}/>
     </View>
   </View>;
 }
