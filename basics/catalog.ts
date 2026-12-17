@@ -6,7 +6,7 @@ type Resource = {
 
 const resources: Resource[] = [
   { id: 1, title: "Палітра кольорів", minutes: 10 },
-  { id: 2, title: "Робота з шарами", minutes: 20 },
+  { id: 2, title: "Маски шарів у GIMP", minutes: 20 },
   { id: 3, title: "Створення векторної іконки", minutes: 30 },
 ];
 
