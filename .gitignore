@@ -1,3 +1,8 @@
 node_modules/
 .lab-build/
 reports/
+.expo/
+dist/
+playwright-report/
+test-results/
+coverage/
