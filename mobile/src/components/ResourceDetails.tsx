@@ -3,7 +3,7 @@ import {ScrollView,Text,TextInput} from 'react-native';
 import {Action,s} from '../ui';
 import type {Resource} from '../types';
 
-type Props={resource:Resource;savedNote:string;onSave:(text:string)=>void;onBack:()=>void};
+type Props={busy:boolean;resource:Resource;savedNote:string;onSave:(text:string)=>void;onBack:()=>void};
 export function ResourceDetails(props:Props) {
   const [draft,setDraft]=useState(props.savedNote);
   const [error,setError]=useState('');
@@ -25,6 +25,8 @@ export function ResourceDetails(props:Props) {
       placeholder="Що варто повторити?" onChangeText={v=>{setDraft(v);setError('')}}/>
     <Text style={s.body}>{draft.trim().length} / 120</Text>
     <Text accessibilityLiveRegion="polite">{error}</Text>
-    <Action label="Зберегти примітку" run={save}/>
+    <Action label="Зберегти примітку" run={save} disabled={props.busy}/>
+    {!!props.savedNote&&<Action label="Видалити примітку" disabled={props.busy}
+      run={()=>{props.onSave('');setDraft('')}}/>}
   </ScrollView>;
 }
