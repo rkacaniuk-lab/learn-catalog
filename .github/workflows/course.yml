@@ -5,28 +5,7 @@ on:
     paths: [.github/workflows/course.yml]
 permissions: {contents: read}
 jobs:
-  import:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions: {contents: write}
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - name: Verify bundle and merge lab commits
-        run: |
-          echo '4200cb9bf7c4b9467c5ae8c167d13bcca6f268ce5140a3d5d52f0d4fb56bc230  course.bundle' | sha256sum -c
-          git bundle verify course.bundle
-          git fetch ./course.bundle refs/heads/main:refs/heads/labs
-          git switch main
-          git config user.name rkacaniuk-lab
-          git config user.email rkacaniuk-lab@users.noreply.github.com
-          test "$(git rev-parse HEAD)" = 51b0e8de3997a10245dd1dd4e39f09a8d73bede2
-          git merge --allow-unrelated-histories --no-commit -X theirs labs
-          git diff --cached --exit-code labs
-          git commit -m 'Об’єднати вебверсію ЛР01 та локальні роботи 02–12'
-          git push origin HEAD:main
   verify:
-    needs: import
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -47,9 +26,10 @@ jobs:
           require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
           JS
           export npm_config_legacy_peer_deps=true
-          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --save-dev @react-native/jest-preset@0.86.3 @types/node@24
+          node -e "let t=require('./tsconfig.json');t.compilerOptions.types=['jest','node','react'];require('fs').writeFileSync('tsconfig.json',JSON.stringify(t,null,2)+'\n')"
           npx expo install --fix --npm || true
-          npx playwright install chromium
+          npx playwright install chromium --only-shell
       - name: Typecheck and unit tests
         working-directory: mobile
         run: |
@@ -70,7 +50,7 @@ jobs:
               const shot=async n=>{await p.waitForTimeout(450);await p.screenshot({path:'../screens/'+n+'.png'})};
               for(let i=2;i<=12;i++){
                 try{
-                  await p.goto('http://127.0.0.1:8098/',{timeout:75000});
+                  await p.goto('http://127.0.0.1:8098/?lab='+i,{timeout:75000});
                   await p.evaluate(()=>localStorage.clear());
                   await p.reload();
                   await p.getByText(/хв/).first().waitFor({timeout:15000});
@@ -93,18 +73,22 @@ jobs:
                     }
                   }
                   await shot(i+'b');
+                  console.log(i,await p.locator('body').innerText().then(t=>t.slice(0,180)));
                 }catch(e){console.log(i,e.message);await shot(i+'error')}
-                if(i<12){
-                  const exec=require('child_process').execFileSync;
-                  const ref=exec('git',['log','labsnapshot','--format=%H','-1','--grep=^ЛР'+String(i+1).padStart(2,'0')+'. ']).toString().trim();
-                  exec('git',['restore','--source='+ref,'--','App.tsx','src']);await p.waitForTimeout(1500);
-                }
+
               }
             }finally{await b.close()}
           })();
           JS
-          git branch labsnapshot b8251157
-          git restore --source=9632ae41 -- App.tsx src
+          echo "import {registerRootComponent} from 'expo'; const apps = {" > index.ts
+          for n in {2..12}; do
+            ref=$(git log b8251157 --format=%H -1 --grep="^ЛР$(printf '%02d' $n)\. ")
+            mkdir v$n
+            git archive "$ref:mobile" App.tsx src | tar -x -C v$n
+            cp -r assets v$n/
+            echo "$n:require('./v$n/App').default," >> index.ts
+          done
+          echo "};registerRootComponent(apps[new URLSearchParams(window.location.search).get('lab')||'12']);" >> index.ts
           npx expo start --web --port 8098 > ../metro.log 2>&1 &
           for i in {1..45}; do if curl -sf http://127.0.0.1:8098/ >/dev/null; then break; fi; sleep 1; done
           node capture.cjs
@@ -116,6 +100,7 @@ jobs:
           path: |
             screens
             mobile/package*.json
+            mobile/tsconfig.json
             metro.log
             errors.txt
           retention-days: 2
