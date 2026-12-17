@@ -5,6 +5,7 @@ import {FlatList, Text, TextInput, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {ResourceDetails} from './src/components/ResourceDetails';
 import {ResourceCard} from './src/components/ResourceCard';
+import {state} from './src/lib/cloud';
 import {loadCatalog} from './src/lib/api';
 import config from './src/api-config.json';
 import {resources as initialResources} from './src/data/resources';
@@ -17,12 +18,20 @@ export default function App() {
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
   const [hasLoaded,setHasLoaded]=useState(false);
+  const [revision,setRevision]=useState<number|null>(null);
   const [panel,setPanel]=useState(false);
   async function refresh(url=config.success,timeout=8000){
     if(loading)return;
     setLoading(true);setError('');
     try{
       const next=await loadCatalog(url,studentCode,timeout);
+      if(url===config.success){
+        try{
+          const remote=await state(studentCode);
+          setRevision(remote.revision);setSaved(remote.data);
+          setMessage('Серверні дані отримано');
+        }catch{setRevision(null);await restore();setMessage('Серверний стан недоступний. Локальний режим.')}
+      }
       setResources(next);setHasLoaded(true);setPanel(false);
     }catch(e){
       setError((e as Error).message+'. Попередній каталог збережено.');
@@ -48,6 +57,14 @@ export default function App() {
     if(!ready||lock.current)return;
     lock.current=true;setBusy(true);setMessage('Запис…');
     try{
+      if(revision!==null){
+        const remote=await state(studentCode,{revision,data:next});
+        setRevision(remote.revision);
+        setSaved(remote.data);
+        await AsyncStorage.setItem(key+':confirmed',JSON.stringify(remote.data));
+        setMessage('Синхронізовано');
+        return;
+      }
       await AsyncStorage.setItem(key,JSON.stringify(next));
       setSaved(next);setMessage('Збережено на пристрої');
     }catch{setMessage('Не вдалося зберегти. Повторіть дію.')}
@@ -75,16 +92,16 @@ export default function App() {
       busy={busy} onSave={value=>note(item.id,value)}/>
       : <Action label="Ресурс зараз недоступний. Назад" run={()=>setSelected(null)}/>) : <>
     <Text style={s.heading}>Майстерня графіки</Text>
-    <Action label={panel?'Закрити вхід':'Навчальний API'} run={()=>setPanel(!panel)} disabled={loading}/>
+    <Action label={panel?'Закрити вхід':'Навчальний API'} run={()=>setPanel(!panel)} disabled={loading||busy}/>
     {panel && <>
       <Text style={s.body}>Індивідуальний код видає викладач</Text>
-      <TextInput style={s.field} secureTextEntry editable={!loading} accessibilityLabel="Код доступу" value={studentCode} onChangeText={setCode}/>
-      <Action label="Оновити каталог" run={()=>refresh()} disabled={loading||!studentCode.trim()}/>
+      <TextInput style={s.field} secureTextEntry editable={!loading&&revision===null} accessibilityLabel="Код доступу" value={studentCode} onChangeText={setCode}/>
+      <Action label="Оновити каталог" run={()=>refresh()} disabled={loading||busy||!studentCode.trim()}/>
       <View style={{flexDirection:'row',flexWrap:'wrap',gap:4}}>
         {(['empty','invalid','error','slow'] as const).map(k=><Action key={k} label={k}
-          disabled={loading||!studentCode.trim()} run={()=>refresh(config[k],k==='slow'?100:8000)}/>)}
+          disabled={loading||busy||!studentCode.trim()} run={()=>refresh(config[k],k==='slow'?100:8000)}/>)}
       </View>
-      <Action label="Вийти" disabled={loading} run={()=>{setCode('');setHasLoaded(false);setResources(initialResources);setPanel(false);setError('')}}/>
+      <Action label="Вийти" disabled={loading||busy} run={()=>{setCode('');setRevision(null);setSaved(empty);setReady(false);void restore();setHasLoaded(false);setResources(initialResources);setPanel(false);setError('')}}/>
     </>}
     <Text style={s.body}>{loading?'Завантаження…':error||(hasLoaded?(resources.length?'Серверний каталог':'Каталог порожній'):'Локальний каталог')}</Text>
     <TextInput style={s.field} accessibilityLabel="Пошук" placeholder="Знайти вправу" value={query} onChangeText={setQuery}/>
@@ -94,8 +111,8 @@ export default function App() {
     <Text style={s.body}>Знайдено: {rows.length}</Text>
     <FlatList data={rows} keyExtractor={item=>String(item.id)}
       ListEmptyComponent={<Text style={s.body}>{only&&!query?'Натисніть «Додати в обране» у каталозі.':'Збігів немає. Змініть запит.'}</Text>}
-      renderItem={({item})=><ResourceCard busy={busy} resource={item} isFavorite={!!favorites[item.id]}
-        open={()=>setSelected(item.id)} handleToggle={()=>toggle(item.id)}/>}/>
+      renderItem={({item})=><ResourceCard busy={busy||loading} resource={item} isFavorite={!!favorites[item.id]}
+        open={()=>{if(!loading&&!busy){setMessage("");setSelected(item.id)}}} handleToggle={()=>toggle(item.id)}/>}/>
     </>}
   </View></SafeAreaView></SafeAreaProvider>;
 }
