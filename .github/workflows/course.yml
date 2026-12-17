@@ -1,124 +1,95 @@
-name: Course 08
+name: Progress B02
 on:
   push:
     branches: [course-import-08]
     paths: [.github/workflows/course.yml]
 permissions: {contents: read}
 jobs:
-  verify:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-        with: {ref: main, fetch-depth: 0, persist-credentials: false}
+        with: {fetch-depth: 0, persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: 24}
-      - name: Basics
-        run: npm ci && npx tsc -p basics && node .lab-build/catalog.js
-      - name: Install Expo packages
-        working-directory: mobile
+      - name: Check both revisions
         run: |
+          echo 'f8605cc05b816305fd1ee9fc9a90e570976d4238754c66b11f3fb3417615757d  status02.bundle' | sha256sum -c
+          git fetch ./status02.bundle refs/heads/status02:refs/heads/new02
+          git switch new02
+          test $(git rev-parse HEAD) = f10f5b53b2220d3cb7fac59239bc7be7e26580ee
+          cd mobile
           npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          npm run test:unit
           npx playwright install chromium --only-shell
-      - name: Typecheck and unit tests
-        working-directory: mobile
-        run: |
-          npx tsc --noEmit || echo 'Type errors' > ../errors.txt
-          npm run test:unit || echo 'Unit errors' >> ../errors.txt
-      - name: Render all labs
-        working-directory: mobile
-        run: |
-          mkdir -p ../screens
-          cat > capture.cjs <<'JS'
-          const {chromium}=require('playwright');
+          mkdir v11
+          git -C .. archive HEAD^ mobile/App.tsx mobile/src mobile/assets | tar -x --strip-components=1 -C v11
+          echo "import {registerRootComponent} from 'expo'; registerRootComponent(location.search==='?11'?require('./v11/App').default:require('./App').default);" > index.ts
+          npx expo start --web --port 8098 > ../metro.log 2>&1 &
+          for i in {1..50}; do if curl -sf http://127.0.0.1:8098/ >/dev/null; then break; fi; sleep 1; done
+          mkdir ../proof
+          node <<'JS'
+          const {chromium,expect}=require('@playwright/test');
           (async()=>{
             const b=await chromium.launch();
             try{
-              const p=await b.newPage({viewport:{width:450,height:960},deviceScaleFactor:1.5});
-              p.setDefaultTimeout(6000);
-              const press=name=>p.getByRole('button',{name,exact:true}).first().click();
-              const shot=async n=>{await p.waitForTimeout(450);await p.screenshot({path:'../screens/'+n+'.png'})};
-              for(let i=2;i<=12;i++){
-                try{
-                  await p.goto('http://127.0.0.1:8098/?lab='+i,{timeout:75000});
-                  await p.evaluate(()=>localStorage.clear());
-                  await p.reload();
-                  await p.getByText(/хв/).first().waitFor({timeout:15000});
-                  await shot(i+'a');
-                  if(i===3)await press('Перевірити кнопку');
-                  if(i>=4)await press('Додати в обране');
-                  if(i===5)await p.getByLabel('Пошук').fill('  ПАЛІТРА ');
-                  if(i===7)await press('Навчальний API');
-                  if(i===8){await p.reload();await press('Обране')}
-                  if([6,9,10,11,12].includes(i)){
-                    await press('Деталі');
-                    await p.getByLabel('Примітка',{exact:true}).fill('Повторити добір кольорів');
-                    await press('Зберегти примітку');
-                    if(i===9){await p.getByLabel('Примітка',{exact:true}).fill('   ');await press('Зберегти примітку')}
-                    if(i>=11){
-                      await p.getByLabel('Запитання').fill('Що робить filter?');
-                      await p.getByLabel('Відповідь').fill('Повертає новий масив елементів, що задовольняють умову.');
-                      await press('Зберегти');
-                      if(i===12){await p.waitForTimeout(500);await p.reload();await press('Деталі');await press('Показати відповідь');await press('Зберегти')}
-                    }
-                  }
-                  await shot(i+'b');
-                  const visible=async t=>p.getByText(t,{exact:true}).first().waitFor();
-                  const field=()=>p.getByLabel('Примітка',{exact:true});
-                  const saved=async t=>p.getByTestId('saved-note').getByText(t,{exact:true}).or(p.getByTestId('saved-note').filter({hasText:t})).first().waitFor();
-                  if(i===4){
-                    await visible('В обраному');await press('Прибрати з обраного');await visible('Не в обраному');
-                    await p.getByRole('button').first().dblclick();await visible('Не в обраному');
-                    await press('Додати в обране');await p.reload();await visible('Не в обраному');
-                  }
-                  if(i===5){
-                    await visible('Знайдено: 2');await p.getByLabel('Пошук').fill('xyz');await visible('Знайдено: 0');
-                    await press('Очистити');await visible('Знайдено: 6');await visible('В обраному');
-                  }
-                  if(i===6){
-                    await saved('Повторити добір кольорів');await field().fill('Чернетка');await press('До списку');await press('Деталі');await saved('Повторити добір кольорів');
-                    for(const text of ['', '   ', 'а'.repeat(121),'А','Б'.repeat(120)]){
-                      await field().fill(text);await press('Зберегти примітку');
-                      if(!text.trim()||text.length>120)await visible('Введіть від 1 до 120 символів');else await saved(text);
-                    }
-                    await press('До списку');await p.getByRole('button',{name:'Деталі'}).nth(1).click();await saved('Поки немає');await p.reload();await press('Деталі');await saved('Поки немає');
-                  }
-                  if(i===8){
-                    await press('Деталі');await field().fill('Зберегти');await press('Зберегти примітку');await saved('Зберегти');await p.reload();await press('Деталі');await saved('Зберегти');await press('Видалити примітку');await saved('Поки немає');await press('До списку');await press('Прибрати з обраного');await p.reload();await press('Обране');await visible('Знайдено: 0');
-                  }
-                  if(i===11||i===12){
-                    await visible('Що робить filter?');await press('До списку');await p.getByRole('button',{name:'Деталі'}).nth(1).click();await visible('Самоперевірка');
-                    if(await p.getByText('Що робить filter?',{exact:true}).count())throw Error('Unexpected quiz in B');
-                  }
-                  console.log('OK-LAB',i);
-                  console.log(i,await p.locator('body').innerText().then(t=>t.slice(0,180)));
-                }catch(e){console.log(i,e.message);await shot(i+'error');process.exitCode=1}
-
+              const p=await b.newPage({viewport:{width:460,height:1050},deviceScaleFactor:1.5});
+              const btn=name=>p.getByRole('button',{name,exact:true}).first().click();
+              const check=(id,text)=>expect(p.getByTestId(id)).toHaveText(text,{timeout:12000});
+              const shot=async name=>{await p.waitForTimeout(350);await p.screenshot({path:'../proof/'+name+'.png'})};
+              for(const i of [11,12]){
+                await p.goto('http://127.0.0.1:8098/?'+i);
+                await p.getByTestId('status-1').waitFor({timeout:60000});
+                await check('status-1','Не почато');await check('status-2','Не почато');
+                if(i===12)await check('completed','Завершено: 0 з 10');
+                await btn('Деталі');await btn('Завершено');
+                if(i===12)await p.getByText('Статус збережено').waitFor();
+                await shot(i+'details');await btn('До списку');
+                await check('status-1','Завершено');await check('status-2','Не почато');
+                await shot(i+'b');
+                await p.getByRole('button',{name:'Деталі'}).nth(1).click();
+                await p.getByText('✓ Не почато',{exact:true}).waitFor();
+                await btn('До списку');console.log('Independent statuses',i);
               }
+              await check('completed','Завершено: 1 з 10');
+              await btn('Деталі');await btn('У процесі');await p.getByText('Статус збережено').waitFor();await btn('До списку');
+              await check('completed','Завершено: 0 з 10');await p.reload();
+              await check('status-1','У процесі');await check('status-2','Не почато');await check('completed','Завершено: 0 з 10');
+              await shot('12after');
+              await p.getByLabel('Пошук').fill('Палітра');await p.getByText('Знайдено: 2').waitFor();
+              await btn('Додати в обране');await btn('Прибрати з обраного');await btn('Деталі');
+              await p.getByLabel('Примітка',{exact:true}).fill('Перевірити колір');await btn('Зберегти примітку');await check('saved-note','Перевірити колір');
+              console.log('Counter, reload, search, favorites and notes passed');
             }finally{await b.close()}
-          })();
+          })().catch(e=>{console.error(e);process.exitCode=1});
           JS
-          echo "import {registerRootComponent} from 'expo'; const apps = {" > index.ts
-          for n in {2..12}; do
-            ref=$(git log b8251157 --format=%H -1 --grep="^ЛР$(printf '%02d' $n)\. ")
-            mkdir v$n
-            git -C .. archive "$ref" mobile/App.tsx mobile/src | tar -x --strip-components=1 -C v$n
-            cp -r assets v$n/
-            echo "$n:require('./v$n/App').default," >> index.ts
-          done
-          echo "};registerRootComponent(apps[new URLSearchParams(window.location.search).get('lab')||'12']);" >> index.ts
-          npx expo start --web --port 8098 > ../metro.log 2>&1 &
-          for i in {1..45}; do if curl -sf http://127.0.0.1:8098/ >/dev/null; then break; fi; sleep 1; done
-          node capture.cjs
-          test ! -f ../errors.txt
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: reports08
-          path: |
-            screens
-            mobile/package*.json
-            mobile/tsconfig.json
-            metro.log
-            errors.txt
-          retention-days: 2
+        with: {name: proof02, path: proof, retention-days: 2}
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: |
+          git fetch ./status02.bundle refs/heads/status02:refs/heads/new02
+          old=5ce760b1e2e48fb3c4a88123ddfa31e80613638e
+          test $(git rev-parse origin/main) = $old
+          test $(git rev-parse new02) = f10f5b53b2220d3cb7fac59239bc7be7e26580ee
+          test $(git rev-parse new02~2) = e99813fcdca4a3baedfc31f2f8e139ac754b5d90
+          git diff --exit-code origin/main new02 -- . ':!mobile/App.tsx' ':!mobile/src/components' ':!mobile/src/lib' ':!mobile/tests/unit'
+          git config user.name rkacaniuk-lab
+          git config user.email rkacaniuk-lab@users.noreply.github.com
+          git switch new02
+          git merge --allow-unrelated-histories --no-commit -X ours 51b0e8de3997a10245dd1dd4e39f09a8d73bede2
+          git diff --cached --exit-code HEAD
+          git commit -m 'Зберегти історію ЛР01 разом із роботами В02'
+          git push --force-with-lease=refs/heads/main:$old origin HEAD:refs/heads/main
+          git bundle create sync02.bundle new02
+      - uses: actions/upload-artifact@v4
+        with: {name: sync02, path: sync02.bundle, retention-days: 1}
