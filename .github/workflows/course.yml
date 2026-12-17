@@ -1,0 +1,121 @@
+name: Course 08
+on:
+  push:
+    branches: [course-import-08]
+    paths: [.github/workflows/course.yml]
+permissions: {contents: read}
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Verify bundle and merge lab commits
+        run: |
+          echo '4200cb9bf7c4b9467c5ae8c167d13bcca6f268ce5140a3d5d52f0d4fb56bc230  course.bundle' | sha256sum -c
+          git bundle verify course.bundle
+          git fetch ./course.bundle refs/heads/main:refs/heads/labs
+          git switch main
+          git config user.name rkacaniuk-lab
+          git config user.email rkacaniuk-lab@users.noreply.github.com
+          test "$(git rev-parse HEAD)" = 51b0e8de3997a10245dd1dd4e39f09a8d73bede2
+          git merge --allow-unrelated-histories --no-commit -X theirs labs
+          git diff --cached --exit-code labs
+          git commit -m 'Об’єднати вебверсію ЛР01 та локальні роботи 02–12'
+          git push origin HEAD:main
+  verify:
+    needs: import
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Basics
+        run: npm ci && npx tsc -p basics && node .lab-build/catalog.js
+      - name: Install Expo packages
+        working-directory: mobile
+        run: |
+          npm view expo-template-blank-typescript@57.0.24 dependencies --json > /tmp/deps.json || npm view expo-template-blank-typescript@latest dependencies --json > /tmp/deps.json
+          node <<'JS'
+          const p=require('./package.json'),d=require('/tmp/deps.json');
+          Object.assign(p.dependencies,d,{'react-dom':d.react});
+          p.devDependencies['jest-expo']='^'+d.expo.match(/\d+/)[0]+'.0.0';
+          require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          JS
+          export npm_config_legacy_peer_deps=true
+          npm install --no-audit --no-fund
+          npx expo install --fix --npm || true
+          npx playwright install chromium
+      - name: Typecheck and unit tests
+        working-directory: mobile
+        run: |
+          npx tsc --noEmit || echo 'Type errors' > ../errors.txt
+          npm run test:unit || echo 'Unit errors' >> ../errors.txt
+      - name: Render all labs
+        working-directory: mobile
+        run: |
+          mkdir -p ../screens
+          cat > capture.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const b=await chromium.launch();
+            try{
+              const p=await b.newPage({viewport:{width:450,height:960},deviceScaleFactor:1.5});
+              p.setDefaultTimeout(6000);
+              const press=name=>p.getByRole('button',{name,exact:true}).first().click();
+              const shot=async n=>{await p.waitForTimeout(450);await p.screenshot({path:'../screens/'+n+'.png'})};
+              for(let i=2;i<=12;i++){
+                try{
+                  await p.goto('http://127.0.0.1:8098/',{timeout:75000});
+                  await p.evaluate(()=>localStorage.clear());
+                  await p.reload();
+                  await p.getByText(/хв/).first().waitFor({timeout:15000});
+                  await shot(i+'a');
+                  if(i===3)await press('Перевірити кнопку');
+                  if(i>=4)await press('Додати в обране');
+                  if(i===5)await p.getByLabel('Пошук').fill('  ПАЛІТРА ');
+                  if(i===7)await press('Навчальний API');
+                  if(i===8){await p.reload();await press('Обране')}
+                  if([6,9,10,11,12].includes(i)){
+                    await press('Деталі');
+                    await p.getByLabel('Примітка',{exact:true}).fill('Повторити добір кольорів');
+                    await press('Зберегти примітку');
+                    if(i===9){await p.getByLabel('Примітка',{exact:true}).fill('   ');await press('Зберегти примітку')}
+                    if(i>=11){
+                      await p.getByLabel('Запитання').fill('Що робить filter?');
+                      await p.getByLabel('Відповідь').fill('Повертає новий масив елементів, що задовольняють умову.');
+                      await press('Зберегти');
+                      if(i===12){await p.waitForTimeout(500);await p.reload();await press('Деталі');await press('Показати відповідь');await press('Зберегти')}
+                    }
+                  }
+                  await shot(i+'b');
+                }catch(e){console.log(i,e.message);await shot(i+'error')}
+                if(i<12){
+                  const exec=require('child_process').execFileSync;
+                  const ref=exec('git',['log','labsnapshot','--format=%H','-1','--grep=^ЛР'+String(i+1).padStart(2,'0')+'. ']).toString().trim();
+                  exec('git',['restore','--source='+ref,'--','App.tsx','src']);await p.waitForTimeout(1500);
+                }
+              }
+            }finally{await b.close()}
+          })();
+          JS
+          git branch labsnapshot b8251157
+          git restore --source=9632ae41 -- App.tsx src
+          npx expo start --web --port 8098 > ../metro.log 2>&1 &
+          for i in {1..45}; do if curl -sf http://127.0.0.1:8098/ >/dev/null; then break; fi; sleep 1; done
+          node capture.cjs
+          test ! -f ../errors.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports08
+          path: |
+            screens
+            mobile/package*.json
+            metro.log
+            errors.txt
+          retention-days: 2
