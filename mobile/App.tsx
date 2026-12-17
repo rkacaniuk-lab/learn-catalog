@@ -5,6 +5,7 @@ import {FlatList, Text, TextInput, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {ResourceDetails} from './src/components/ResourceDetails';
 import {ResourceCard} from './src/components/ResourceCard';
+import {getStatus, type Progress, type Status} from './src/lib/progress';
 import {state} from './src/lib/cloud';
 import {loadCatalog} from './src/lib/api';
 import config from './src/api-config.json';
@@ -80,6 +81,10 @@ export default function App() {
     if(text) copy[id]=text;else delete copy[id];
     void persist({...saved,notes:copy});
   }
+  const [progress,setProgress] = useState<Progress>({});
+  function choose(id:number, status:Status) {
+    setProgress(previous => ({...previous,[id]:status}));
+  }
   const [selected,setSelected]=useState<number|null>(null);
   const item=resources.find(row=>row.id===selected);
   const rows=search(resources,query).filter(r=>!only||favorites[r.id]);
@@ -88,6 +93,7 @@ export default function App() {
   return <SafeAreaProvider><SafeAreaView style={s.screen}><View style={s.box}>
     <Text accessibilityLiveRegion="polite">{message}</Text>
     {selected!==null ? (item ? <ResourceDetails key={item.id} resource={item}
+      status={getStatus(progress,item.id)} onStatus={status=>choose(item.id,status)}
       savedNote={notes[item.id]||''} onBack={()=>setSelected(null)}
       busy={busy} onSave={value=>note(item.id,value)}/>
       : <Action label="Ресурс зараз недоступний. Назад" run={()=>setSelected(null)}/>) : <>
@@ -111,7 +117,7 @@ export default function App() {
     <Text style={s.body}>Знайдено: {rows.length}</Text>
     <FlatList data={rows} keyExtractor={item=>String(item.id)}
       ListEmptyComponent={<Text style={s.body}>{only&&!query?'Натисніть «Додати в обране» у каталозі.':'Збігів немає. Змініть запит.'}</Text>}
-      renderItem={({item})=><ResourceCard busy={busy||loading} resource={item} isFavorite={!!favorites[item.id]}
+      renderItem={({item})=><ResourceCard status={getStatus(progress,item.id)} busy={busy||loading} resource={item} isFavorite={!!favorites[item.id]}
         open={()=>{if(!loading&&!busy){setMessage("");setSelected(item.id)}}} handleToggle={()=>toggle(item.id)}/>}/>
     </>}
   </View></SafeAreaView></SafeAreaProvider>;
