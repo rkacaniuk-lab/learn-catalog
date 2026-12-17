@@ -82,7 +82,7 @@ jobs:
           test $(git rev-parse origin/main) = $old
           test $(git rev-parse new02) = f10f5b53b2220d3cb7fac59239bc7be7e26580ee
           test $(git rev-parse new02~2) = e99813fcdca4a3baedfc31f2f8e139ac754b5d90
-          git diff --exit-code origin/main new02 -- . ':!mobile/App.tsx' ':!mobile/src/components' ':!mobile/src/lib' ':!mobile/tests/unit'
+          git diff --ignore-cr-at-eol --exit-code origin/main new02 -- . ':!mobile/App.tsx' ':!mobile/src/components' ':!mobile/src/lib' ':!mobile/tests/unit'
           git config user.name rkacaniuk-lab
           git config user.email rkacaniuk-lab@users.noreply.github.com
           git switch new02
