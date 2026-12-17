@@ -1,0 +1,10 @@
+import {validateNote} from '../../src/lib/note';
+import {parseResources} from '../../src/lib/catalog';
+test('одна літера після trim',()=>expect(validateNote(' а ')).toBe('а'));
+test('порожній рядок',()=>expect(()=>validateNote('')).toThrow());
+test('лише пробіли',()=>expect(()=>validateNote('   ')).toThrow());
+test('120 літер',()=>expect(validateNote('а'.repeat(120))).toBe('а'.repeat(120)));
+test('121 літера',()=>expect(()=>validateNote('а'.repeat(121))).toThrow());
+const row={id:1,minutes:10,title:' Палітра '};
+test('дублікат id',()=>expect(()=>parseResources([row,row])).toThrow());
+test('очищення назви',()=>expect(parseResources([row])[0].title).toBe('Палітра'));

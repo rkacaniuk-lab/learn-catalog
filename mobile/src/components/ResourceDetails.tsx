@@ -1,3 +1,4 @@
+import {validateNote} from '../lib/note';
 import {useState} from 'react';
 import {ScrollView,Text,TextInput} from 'react-native';
 import {Action,s} from '../ui';
@@ -9,8 +10,7 @@ export function ResourceDetails(props:Props) {
   const [error,setError]=useState('');
   function save(){
     try {
-      const value=draft.trim();
-      if(!value || value.length>120) throw Error('Введіть від 1 до 120 символів');
+      const value=validateNote(draft);
       setError('');
       props.onSave(value);
     } catch(e) {setError((e as Error).message)}
