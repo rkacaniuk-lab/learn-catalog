@@ -1,0 +1,7 @@
+{
+  "success": "https://learn-catalog-api.earlold.deno.net/success",
+  "empty": "https://learn-catalog-api.earlold.deno.net/empty",
+  "error": "https://learn-catalog-api.earlold.deno.net/error",
+  "invalid": "https://learn-catalog-api.earlold.deno.net/invalid",
+  "slow": "https://learn-catalog-api.earlold.deno.net/slow"
+}
